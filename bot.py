@@ -5,33 +5,40 @@ TOKEN = os.environ["BOT_TOKEN"]
 CHANNEL = os.environ["CHANNEL"]
 ADMIN_ID = os.environ["ADMIN_ID"]
 
+# Зеленоград-Крюково = 80710, Ипподром = 9802
 PAGES = {
     "В сторону Ипподрома": "https://www.tutu.ru/rasp.php?st1=80710&st2=9802",
     "В сторону Зеленограда": "https://www.tutu.ru/rasp.php?st1=9802&st2=80710",
 }
 SELECTOR = ".mhcs.kite-text-neutral-primary"
-KEYWORDS = ("D3", "МЦД-3", "Ипподром", "Химки", "Останкино", "Ухтомская", "Люберцы", "Зеленоград-Крюково", "Ховрино", "Сходня", "Авиамоторная", "Митьково", "Электрозаводская", "Перово", "Быково", "Отдых", "Моссельмаш", "Грачёвская", "Грачевская")
+KEYWORDS = ("D3", "МЦД-3", "Ипподром", "Зеленоград", "Крюково", "Химк")
+EXCLUDE = ()  # слова-исключения строчными, например ("ремонтн",)
 MIN_LEN = 40
 STATE = pathlib.Path("state.json")
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 API = f"https://api.telegram.org/bot{TOKEN}"
+FOOTER = '\n\n<i>Источник: <a href="https://www.tutu.ru/rasp.php?st1=80710&amp;st2=9802">Tutu.ru</a></i>'
+
 
 def api(method, payload):
     r = requests.post(f"{API}/{method}", json=payload, timeout=20)
     r.raise_for_status()
     return r.json()["result"]
 
+
 def send(text):
     return api("sendMessage", {
-        "chat_id": CHANNEL, "text": text, "parse_mode": "HTML",
+        "chat_id": CHANNEL, "text": text + FOOTER, "parse_mode": "HTML",
         "link_preview_options": {"is_disabled": True},
     })["message_id"]
 
+
 def edit(msg_id, text):
     api("editMessageText", {
-        "chat_id": CHANNEL, "message_id": msg_id, "text": text,
+        "chat_id": CHANNEL, "message_id": msg_id, "text": text + FOOTER,
         "parse_mode": "HTML", "link_preview_options": {"is_disabled": True},
     })
+
 
 def notify_admin(text):
     try:
@@ -39,36 +46,50 @@ def notify_admin(text):
     except Exception:
         pass
 
+
 def banner_texts(url):
-    page = requests.get(url, headers=HEADERS, timeout=20).text
-    soup = BeautifulSoup(page, "html.parser")
+    resp = requests.get(url, headers=HEADERS, timeout=20)
+    resp.raise_for_status()
+    soup = BeautifulSoup(resp.text, "html.parser")
     found = []
     for el in soup.select(SELECTOR):
         t = re.sub(r"\s+", " ", el.get_text(" ", strip=True)).strip()
         print("  кандидат:", t[:120])
-        if len(t) >= MIN_LEN and any(k in t for k in KEYWORDS):
+        if (len(t) >= MIN_LEN
+                and any(k in t for k in KEYWORDS)
+                and not any(x in t.lower() for x in EXCLUDE)):
             found.append(t)
     return found
 
+
 def all_banners():
-    texts = []
+    texts, failed = [], False
     for name, url in PAGES.items():
         print(name)
-        for t in banner_texts(url):
-            if t not in texts:
-                texts.append(t)
-    return "\n\n".join(texts)
+        try:
+            for t in banner_texts(url):
+                if t not in texts:
+                    texts.append(t)
+        except Exception as e:
+            print("  ошибка загрузки:", e)
+            failed = True
+    return "\n\n".join(texts), failed
+
 
 def fresh():
     return {"hash": "", "msg_id": None, "text": "", "n": 0, "miss": 0}
 
-state = json.loads(STATE.read_text()) if STATE.exists() else {}
+
+state = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}
 st = state.get("d3")
 if not isinstance(st, dict):
     st = fresh()
 
 try:
-    cur = all_banners()
+    cur, failed = all_banners()
+    if not cur and failed:
+        raise RuntimeError("не удалось загрузить страницу Tutu")
+
     h = hashlib.md5(cur.encode()).hexdigest() if cur else ""
 
     if cur:
@@ -99,7 +120,7 @@ try:
             st = fresh()
 
     state["d3"] = st
-    STATE.write_text(json.dumps(state, ensure_ascii=False))
+    STATE.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
 except Exception as e:
     notify_admin(f"Ошибка скрипта: {e}")
     sys.exit(1)
