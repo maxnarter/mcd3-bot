@@ -7,8 +7,8 @@ ADMIN_ID = os.environ["ADMIN_ID"]
 
 # Зеленоград-Крюково = 80710, Ипподром = 9802
 PAGES = {
-    "В сторону Ипподрома": "https://www.tutu.ru/rasp.php?st1=80710&st2=9802",
-    "В сторону Зеленограда": "https://www.tutu.ru/rasp.php?st1=9802&st2=80710",
+    "В сторону Ипподрома (Раменского)": "https://www.tutu.ru/rasp.php?st1=80710&st2=9802",
+    "В сторону Зеленограда (Крюково)": "https://www.tutu.ru/rasp.php?st1=9802&st2=80710",
 }
 SELECTOR = ".mhcs.kite-text-neutral-primary"
 KEYWORDS = ("D3", "МЦД-3")
