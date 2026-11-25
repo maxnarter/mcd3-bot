@@ -1,57 +1,105 @@
-import requests, hashlib, json, pathlib, re, os, sys
+import requests, hashlib, json, pathlib, re, os, sys, html
 from bs4 import BeautifulSoup
 
 TOKEN = os.environ["BOT_TOKEN"]
 CHANNEL = os.environ["CHANNEL"]
 ADMIN_ID = os.environ["ADMIN_ID"]
 
-# Зеленоград-Крюково = 80710, Ипподром = 9802
 PAGES = {
-    "В сторону Ипподрома (Раменского)": "https://www.tutu.ru/rasp.php?st1=80710&st2=9802",
-    "В сторону Зеленограда (Крюково)": "https://www.tutu.ru/rasp.php?st1=9802&st2=80710",
+    "В сторону Ипподрома": "https://www.tutu.ru/rasp.php?st1=80710&st2=9802",
+    "В сторону Зеленограда": "https://www.tutu.ru/rasp.php?st1=9802&st2=80710",
 }
 SELECTOR = ".mhcs.kite-text-neutral-primary"
 KEYWORDS = ("D3", "МЦД-3", "Ипподром", "Химки", "Останкино", "Ухтомская", "Люберцы", "Зеленоград-Крюково", "Ховрино", "Сходня", "Авиамоторная", "Митьково", "Электрозаводская", "Перово", "Быково", "Отдых", "Моссельмаш", "Грачёвская", "Грачевская")
 MIN_LEN = 40
 STATE = pathlib.Path("state.json")
 HEADERS = {"User-Agent": "Mozilla/5.0"}
+API = f"https://api.telegram.org/bot{TOKEN}"
 
-def tg(chat, text):
-    r = requests.post(
-        f"https://api.telegram.org/bot{TOKEN}/sendMessage",
-        json={
-            "chat_id": chat,
-            "text": text,
-            "link_preview_options": {"is_disabled": True},
-        },
-        timeout=20,
-    )
+def api(method, payload):
+    r = requests.post(f"{API}/{method}", json=payload, timeout=20)
     r.raise_for_status()
+    return r.json()["result"]
 
-def banner_text(url):
-    html = requests.get(url, headers=HEADERS, timeout=20).text
-    soup = BeautifulSoup(html, "html.parser")
+def send(text):
+    return api("sendMessage", {
+        "chat_id": CHANNEL, "text": text, "parse_mode": "HTML",
+        "link_preview_options": {"is_disabled": True},
+    })["message_id"]
+
+def edit(msg_id, text):
+    api("editMessageText", {
+        "chat_id": CHANNEL, "message_id": msg_id, "text": text,
+        "parse_mode": "HTML", "link_preview_options": {"is_disabled": True},
+    })
+
+def notify_admin(text):
+    try:
+        api("sendMessage", {"chat_id": ADMIN_ID, "text": text})
+    except Exception:
+        pass
+
+def banner_texts(url):
+    page = requests.get(url, headers=HEADERS, timeout=20).text
+    soup = BeautifulSoup(page, "html.parser")
     found = []
     for el in soup.select(SELECTOR):
         t = re.sub(r"\s+", " ", el.get_text(" ", strip=True)).strip()
         print("  кандидат:", t[:120])
         if len(t) >= MIN_LEN and any(k in t for k in KEYWORDS):
             found.append(t)
-    return " | ".join(dict.fromkeys(found))
+    return found
 
-state = json.loads(STATE.read_text()) if STATE.exists() else {}
-try:
+def all_banners():
+    texts = []
     for name, url in PAGES.items():
         print(name)
-        cur = banner_text(url)
-        h = hashlib.md5(cur.encode()).hexdigest() if cur else ""
-        if h != state.get(name, ""):
-            if cur:
-                tg(CHANNEL, f"⚠️ МЦД-3 · {name}\n\n{cur}\n\nИсточник: Tutu.ru\n{url}")
-            elif state.get(name):
-                tg(CHANNEL, f"✅ Предупреждение снято · {name}")
-            state[name] = h
-            STATE.write_text(json.dumps(state))
+        for t in banner_texts(url):
+            if t not in texts:
+                texts.append(t)
+    return "\n\n".join(texts)
+
+def fresh():
+    return {"hash": "", "msg_id": None, "text": "", "n": 0, "miss": 0}
+
+state = json.loads(STATE.read_text()) if STATE.exists() else {}
+st = state.get("d3")
+if not isinstance(st, dict):
+    st = fresh()
+
+try:
+    cur = all_banners()
+    h = hashlib.md5(cur.encode()).hexdigest() if cur else ""
+
+    if cur:
+        st["miss"] = 0
+        if h != st["hash"]:
+            esc = html.escape(cur, quote=False)
+            if st["msg_id"] is None:
+                text, n = esc, 0
+                st["msg_id"] = send(text)
+            else:
+                n = st["n"] + 1
+                label = "Обновление" if n == 1 else f"Обновление {n}"
+                text = st["text"] + f"\n\n<b>{label}:</b> {esc}"
+                try:
+                    edit(st["msg_id"], text)
+                except Exception:
+                    text, n = esc, 0
+                    st["msg_id"] = send(text)
+            st.update(hash=h, text=text, n=n)
+    elif st["msg_id"] is not None:
+        st["miss"] += 1
+        if st["miss"] >= 2:
+            text = st["text"] + "\n\n✅ <b>Предупреждение снято</b>"
+            try:
+                edit(st["msg_id"], text)
+            except Exception:
+                send("✅ Предупреждение снято")
+            st = fresh()
+
+    state["d3"] = st
+    STATE.write_text(json.dumps(state, ensure_ascii=False))
 except Exception as e:
-    tg(ADMIN_ID, f"Ошибка скрипта: {e}")
+    notify_admin(f"Ошибка скрипта: {e}")
     sys.exit(1)
