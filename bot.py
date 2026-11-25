@@ -40,7 +40,7 @@ try:
         h = hashlib.md5(cur.encode()).hexdigest() if cur else ""
         if h != state.get(name, ""):
             if cur:
-                tg(CHANNEL, f"⚠️ МЦД-3 · {name}\n\n{cur}")
+                tg(CHANNEL, f"⚠️ МЦД-3 · {name}\n\n{cur}\n\nИсточник: Tutu.ru\n{url}")
             elif state.get(name):
                 tg(CHANNEL, f"✅ Предупреждение снято · {name}")
             state[name] = h
