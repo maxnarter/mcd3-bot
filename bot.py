@@ -17,8 +17,9 @@ STATE = pathlib.Path("state.json")
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 
 def tg(chat, text):
-    requests.post(f"https://api.telegram.org/bot{TOKEN}/sendMessage",
-                  json={"chat_id": chat, "text": text}, timeout=20)
+    r = requests.post(f"https://api.telegram.org/bot{TOKEN}/sendMessage",
+                      json={"chat_id": chat, "text": text}, timeout=20)
+    r.raise_for_status()
 
 def banner_text(url):
     html = requests.get(url, headers=HEADERS, timeout=20).text
