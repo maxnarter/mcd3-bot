@@ -7,17 +7,17 @@ ADMIN_ID = os.environ["ADMIN_ID"]
 
 # Зеленоград-Крюково = 80710, Ипподром = 9802
 PAGES = {
-    "В сторону Ипподрома": "https://www.tutu.ru/rasp.php?st1=80710&st2=9802",
-    "В сторону Зеленограда": "https://www.tutu.ru/rasp.php?st1=9802&st2=80710",
+    "В сторону Раменского (Ипподрома)": "https://www.tutu.ru/rasp.php?st1=80710&st2=9802",
+    "В сторону Зеленограда (Крюково)": "https://www.tutu.ru/rasp.php?st1=9802&st2=80710",
 }
 SELECTOR = ".mhcs.kite-text-neutral-primary"
 KEYWORDS = ("D3", "МЦД-3", "Ипподром", "Зеленоград", "Крюково", "Химк", "Раменское", "Быково", "нет движения", "Люберцы", "Отдых", "Ховрино", "Останкино", "Внимание!")
-EXCLUDE = ()  # слова-исключения строчными, например ("ремонтн",)
+EXCLUDE = ("в связи с проведением ремонтных работ по модернизации инфраструктуры октябрьской жд")  # слова-исключения строчными, например ("ремонтн",)
 MIN_LEN = 40
 STATE = pathlib.Path("state.json")
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 API = f"https://api.telegram.org/bot{TOKEN}"
-FOOTER = '\n\n<i>Источник: <a href="https://www.tutu.ru/rasp.php?st1=80710&amp;st2=9802">Tutu.ru</a></i>'
+FOOTER = '\n\nИсточник: <a href="https://www.tutu.ru/rasp.php?st1=80710&amp;st2=9802">Tutu.ru</a>'
 
 
 def api(method, payload):
@@ -55,25 +55,36 @@ def banner_texts(url):
     for el in soup.select(SELECTOR):
         t = re.sub(r"\s+", " ", el.get_text(" ", strip=True)).strip()
         print("  кандидат:", t[:120])
+        low = t.lower()
         if (len(t) >= MIN_LEN
-                and any(k in t for k in KEYWORDS)
-                and not any(x in t.lower() for x in EXCLUDE)):
+                and any(k in low for k in KEYWORDS)
+                and not any(x in low for x in EXCLUDE)):
             found.append(t)
     return found
 
 
 def all_banners():
-    texts, failed = [], False
+    texts, failed, where = [], False, []
     for name, url in PAGES.items():
         print(name)
         try:
-            for t in banner_texts(url):
-                if t not in texts:
-                    texts.append(t)
+            found = banner_texts(url)
         except Exception as e:
             print("  ошибка загрузки:", e)
             failed = True
-    return "\n\n".join(texts), failed
+            continue
+        if found:
+            where.append(name)
+        for t in found:
+            if t not in texts:
+                texts.append(t)
+    return "\n\n".join(texts), failed, where
+
+
+def header(where):
+    if len(where) == 1:
+        return f"⚠️ МЦД-3 • {where[0]}"
+    return "⚠️ МЦД-3"
 
 
 def fresh():
@@ -86,7 +97,7 @@ if not isinstance(st, dict):
     st = fresh()
 
 try:
-    cur, failed = all_banners()
+    cur, failed, where = all_banners()
     if not cur and failed:
         raise RuntimeError("не удалось загрузить страницу Tutu")
 
@@ -96,8 +107,9 @@ try:
         st["miss"] = 0
         if h != st["hash"]:
             esc = html.escape(cur, quote=False)
+            first = f"{header(where)}\n\n{esc}"
             if st["msg_id"] is None:
-                text, n = esc, 0
+                text, n = first, 0
                 st["msg_id"] = send(text)
             else:
                 n = st["n"] + 1
@@ -106,7 +118,7 @@ try:
                 try:
                     edit(st["msg_id"], text)
                 except Exception:
-                    text, n = esc, 0
+                    text, n = first, 0
                     st["msg_id"] = send(text)
             st.update(hash=h, text=text, n=n)
     elif st["msg_id"] is not None:
