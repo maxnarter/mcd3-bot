@@ -1,4 +1,4 @@
-import requests, hashlib, json, pathlib, re, os, sys, html
+import requests, hashlib, json, pathlib, re, os, sys, html, time
 from bs4 import BeautifulSoup
 
 TOKEN = os.environ["BOT_TOKEN"]
@@ -11,13 +11,22 @@ PAGES = {
     "В сторону Зеленограда (Крюково)": "https://www.tutu.ru/rasp.php?st1=9802&st2=80710",
 }
 SELECTOR = ".mhcs.kite-text-neutral-primary"
-KEYWORDS = ("D3", "МЦД-3", "Ипподром", "Зеленоград", "Крюково", "Химк", "Раменское", "Быково", "нет движения", "Люберцы", "Отдых", "Ховрино", "Останкино", "Внимание!")
-EXCLUDE = ("в связи с проведением ремонтных работ по модернизации инфраструктуры октябрьской жд")  # слова-исключения строчными, например ("ремонтн",)
+KEYWORDS = ("d3", "мцд", "задерж", "опозд", "медленн", "сокращ", "отмен",
+            "внимание", "нет движения", "сбо", "раменск", "мцд-3", "транзит")
+EXCLUDE = ()  # слова-исключения строчными, например ("ремонтн",)
 MIN_LEN = 40
 STATE = pathlib.Path("state.json")
-HEADERS = {"User-Agent": "Mozilla/5.0"}
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+    "Accept": "text/html,application/xhtml+xml",
+    "Accept-Language": "ru-RU,ru;q=0.9",
+}
 API = f"https://api.telegram.org/bot{TOKEN}"
-FOOTER = '\n\nИсточник: <a href="https://www.tutu.ru/rasp.php?st1=80710&amp;st2=9802">Tutu.ru</a>'
+FOOTER = '\n\n<i>Источник: <a href="https://www.tutu.ru/rasp.php?st1=80710&amp;st2=9802">Tutu.ru</a></i>'
+
+
+class LoadError(Exception):
+    pass
 
 
 def api(method, payload):
@@ -47,10 +56,22 @@ def notify_admin(text):
         pass
 
 
+def fetch(url):
+    last = None
+    for i in range(2):
+        try:
+            r = requests.get(url, headers=HEADERS, timeout=(10, 25))
+            r.raise_for_status()
+            return r.text
+        except Exception as e:
+            last = e
+            print("  попытка", i + 1, "не удалась:", e)
+            time.sleep(3)
+    raise last
+
+
 def banner_texts(url):
-    resp = requests.get(url, headers=HEADERS, timeout=20)
-    resp.raise_for_status()
-    soup = BeautifulSoup(resp.text, "html.parser")
+    soup = BeautifulSoup(fetch(url), "html.parser")
     found = []
     for el in soup.select(SELECTOR):
         t = re.sub(r"\s+", " ", el.get_text(" ", strip=True)).strip()
@@ -64,21 +85,21 @@ def banner_texts(url):
 
 
 def all_banners():
-    texts, failed, where = [], False, []
+    texts, errors, where = [], [], []
     for name, url in PAGES.items():
         print(name)
         try:
             found = banner_texts(url)
         except Exception as e:
             print("  ошибка загрузки:", e)
-            failed = True
+            errors.append(f"{name}: {e}")
             continue
         if found:
             where.append(name)
         for t in found:
             if t not in texts:
                 texts.append(t)
-    return "\n\n".join(texts), failed, where
+    return "\n\n".join(texts), errors, where
 
 
 def header(where):
@@ -91,15 +112,20 @@ def fresh():
     return {"hash": "", "msg_id": None, "text": "", "n": 0, "miss": 0}
 
 
+def save(state):
+    STATE.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+
+
 state = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}
 st = state.get("d3")
 if not isinstance(st, dict):
     st = fresh()
 
 try:
-    cur, failed, where = all_banners()
-    if not cur and failed:
-        raise RuntimeError("не удалось загрузить страницу Tutu")
+    cur, errors, where = all_banners()
+    if not cur and errors:
+        raise LoadError("; ".join(errors))
+    state["fails"] = 0
 
     h = hashlib.md5(cur.encode()).hexdigest() if cur else ""
 
@@ -132,7 +158,12 @@ try:
             st = fresh()
 
     state["d3"] = st
-    STATE.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+    save(state)
+except LoadError as e:
+    state["fails"] = state.get("fails", 0) + 1
+    save(state)
+    if state["fails"] in (3, 36):
+        notify_admin(f"Tutu не открывается {state['fails']} проверок подряд: {e}")
 except Exception as e:
     notify_admin(f"Ошибка скрипта: {e}")
     sys.exit(1)
