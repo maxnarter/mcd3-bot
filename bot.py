@@ -150,7 +150,7 @@ try:
     elif st["msg_id"] is not None:
         st["miss"] += 1
         if st["miss"] >= 2:
-            text = st["text"] + "\n\n✅ <b>Предупреждение снято</b>"
+            text = st["text"] + "\n\n✅ <b>Обновление</b>: Предупреждение снято"
             try:
                 edit(st["msg_id"], text)
             except Exception:
