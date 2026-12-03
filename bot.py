@@ -22,7 +22,7 @@ HEADERS = {
     "Accept-Language": "ru-RU,ru;q=0.9",
 }
 API = f"https://api.telegram.org/bot{TOKEN}"
-FOOTER = '\n\n<i>Источник: <a href="https://www.tutu.ru/rasp.php?st1=80710&amp;st2=9802">Tutu.ru</a></i>'
+FOOTER = '\n\nИсточник: <a href="https://www.tutu.ru/rasp.php?st1=80710&amp;st2=9802">Tutu.ru</a>'
 
 
 class LoadError(Exception):
