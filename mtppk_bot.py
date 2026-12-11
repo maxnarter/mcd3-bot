@@ -106,4 +106,17 @@ try:
             if any(s in title.lower() for s in SKIP):
                 print("пропущено:", title)
                 save()
-                contin
+                continue
+            tg(TARGET,
+               f'📰 <b>{html.escape(title, quote=False)}</b>\n\n<a href="{link}">Читать на сайте</a>',
+               html_mode=True)
+            save()
+    state["fails"] = 0
+    save()
+except Exception as e:
+    state["fails"] = state.get("fails", 0) + 1
+    save()
+    print("ошибка:", e)
+    if state["fails"] in (3, 36):
+        notify_admin(f"МТППК-бот: ошибка {state['fails']} раз подряд: {e}")
+sys.exit(0)
