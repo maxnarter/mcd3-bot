@@ -108,7 +108,7 @@ try:
                 save()
                 continue
             tg(TARGET,
-               f'📰 <b>{html.escape(title, quote=False)}</b>\n\n<a href="{link}">Читать на сайте</a>',
+               f'📰 МТ ППК: <b>{html.escape(title, quote=False)}</b>\n\n<a href="{link}">Читать на сайте</a>',
                html_mode=True)
             save()
     state["fails"] = 0
