@@ -12,7 +12,7 @@ TARGET = os.environ.get("NEWS_CHANNEL") or ADMIN_ID
 
 URL = "https://mtppk.ru/news"
 BASE = "https://mtppk.ru"
-SKIP = ("рассказали о безопасности",)  # строчными
+SKIP = ("рассказали о безопасности", "расскажем о путешествующих", "зацепинг", "это очень опасно", "калязин", "углич", "сонково", "земцы", "жарковский", "селигер")
 LINK_RE = re.compile(r"^(https://mtppk\.ru)?/news/[^/?#]+/?$")
 STATE = pathlib.Path("mtppk_state.json")
 HEADERS = {
