@@ -1,6 +1,9 @@
 import requests, json, pathlib, os, sys, html, re, time
 from urllib.parse import urljoin
 from bs4 import BeautifulSoup
+import urllib3
+
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 BOT_TOKEN = os.environ["BOT_TOKEN"]
 ADMIN_ID = os.environ["ADMIN_ID"]
@@ -9,7 +12,7 @@ TARGET = os.environ.get("NEWS_CHANNEL") or ADMIN_ID
 
 URL = "https://mtppk.ru/news"
 BASE = "https://mtppk.ru"
-SKIP = ("рассказали о безопасности", "расскажем о путешествующих", "профилактическая акция")  # строчными
+SKIP = ("рассказали о безопасности",)  # строчными
 LINK_RE = re.compile(r"^(https://mtppk\.ru)?/news/[^/?#]+/?$")
 STATE = pathlib.Path("mtppk_state.json")
 HEADERS = {
@@ -40,7 +43,7 @@ def fetch(url):
     last = None
     for i in range(2):
         try:
-            r = requests.get(url, headers=HEADERS, timeout=(10, 25))
+            r = requests.get(url, headers=HEADERS, timeout=(10, 25), verify=False)
             r.raise_for_status()
             return r.text
         except Exception as e:
@@ -103,17 +106,4 @@ try:
             if any(s in title.lower() for s in SKIP):
                 print("пропущено:", title)
                 save()
-                continue
-            tg(TARGET,
-               f'📰 <b>{html.escape(title, quote=False)}</b>\n\n<a href="{link}">Читать на сайте</a>',
-               html_mode=True)
-            save()
-    state["fails"] = 0
-    save()
-except Exception as e:
-    state["fails"] = state.get("fails", 0) + 1
-    save()
-    print("ошибка:", e)
-    if state["fails"] in (3, 36):
-        notify_admin(f"МТППК-бот: ошибка {state['fails']} раз подряд: {e}")
-sys.exit(0)
+                contin
