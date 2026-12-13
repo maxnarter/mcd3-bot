@@ -7,7 +7,7 @@ ADMIN_ID = os.environ["ADMIN_ID"]
 
 # Зеленоград-Крюково = 80710, Ипподром = 9802
 PAGES = {
-    "В сторону Раменского (Ипподрома)": "https://www.tutu.ru/rasp.php?st1=80710&st2=9802",
+    "В сторону Ипподрома": "https://www.tutu.ru/rasp.php?st1=80710&st2=9802",
     "В сторону Зеленограда (Крюково)": "https://www.tutu.ru/rasp.php?st1=9802&st2=80710",
 }
 SELECTOR = ".mhcs.kite-text-neutral-primary"
@@ -42,10 +42,13 @@ def send(text):
     })["message_id"]
 
 
-def edit(msg_id, text):
-    api("editMessageText", {
-        "chat_id": CHANNEL, "message_id": msg_id, "text": text + FOOTER,
-        "parse_mode": "HTML", "link_preview_options": {"is_disabled": True},
+def reply(msg_id, text, footer=True):
+    api("sendMessage", {
+        "chat_id": CHANNEL,
+        "text": text + (FOOTER if footer else ""),
+        "parse_mode": "HTML",
+        "reply_parameters": {"message_id": msg_id, "allow_sending_without_reply": True},
+        "link_preview_options": {"is_disabled": True},
     })
 
 
@@ -85,7 +88,7 @@ def banner_texts(url):
 
 
 def all_banners():
-    texts, errors, where = [], [], []
+    texts, errors = [], []
     for name, url in PAGES.items():
         print(name)
         try:
@@ -94,22 +97,14 @@ def all_banners():
             print("  ошибка загрузки:", e)
             errors.append(f"{name}: {e}")
             continue
-        if found:
-            where.append(name)
         for t in found:
             if t not in texts:
                 texts.append(t)
-    return "\n\n".join(texts), errors, where
-
-
-def header(where):
-    if len(where) == 1:
-        return f"⚠️ МЦД-3 • {where[0]}"
-    return "⚠️ МЦД-3"
+    return "\n\n".join(texts), errors
 
 
 def fresh():
-    return {"hash": "", "msg_id": None, "text": "", "n": 0, "miss": 0}
+    return {"hash": "", "msg_id": None, "miss": 0, "n": 0}
 
 
 def save(state):
@@ -122,7 +117,7 @@ if not isinstance(st, dict):
     st = fresh()
 
 try:
-    cur, errors, where = all_banners()
+    cur, errors = all_banners()
     if not cur and errors:
         raise LoadError("; ".join(errors))
     state["fails"] = 0
@@ -131,30 +126,21 @@ try:
 
     if cur:
         st["miss"] = 0
-        if h != st["hash"]:
+        if h != st.get("hash", ""):
             esc = html.escape(cur, quote=False)
-            first = f"{header(where)}\n\n{esc}"
-            if st["msg_id"] is None:
-                text, n = first, 0
-                st["msg_id"] = send(text)
+            if st.get("msg_id") is None:
+                st["msg_id"] = send(f"🕐 {esc}")
+                st["n"] = 0
             else:
-                n = st["n"] + 1
+                n = st.get("n", 0) + 1
                 label = "Обновление" if n == 1 else f"Обновление {n}"
-                text = st["text"] + f"\n\n<b>{label}:</b> {esc}"
-                try:
-                    edit(st["msg_id"], text)
-                except Exception:
-                    text, n = first, 0
-                    st["msg_id"] = send(text)
-            st.update(hash=h, text=text, n=n)
-    elif st["msg_id"] is not None:
-        st["miss"] += 1
+                reply(st["msg_id"], f"☝🏻 <b>{label}:</b> {esc}")
+                st["n"] = n
+            st["hash"] = h
+    elif st.get("msg_id") is not None:
+        st["miss"] = st.get("miss", 0) + 1
         if st["miss"] >= 2:
-            text = st["text"] + "\n\n✅ <b>Обновление</b>: Предупреждение снято"
-            try:
-                edit(st["msg_id"], text)
-            except Exception:
-                send("✅ Предупреждение снято")
+            reply(st["msg_id"], "✅ Предупреждение снято", footer=False)
             st = fresh()
 
     state["d3"] = st
