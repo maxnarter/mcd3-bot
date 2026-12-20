@@ -13,10 +13,7 @@ TARGET = os.environ.get("NEWS_CHANNEL") or ADMIN_ID
 URL = "https://mtppk.ru/passengers/stoimost"
 BASE = "https://mtppk.ru"
 PATTERN = re.compile(r"Узнать\b.{0,60}?\bс\s+(\d{2}\.\d{2}\.\d{4})", re.I)
-SECTIONS = (
-    ("6000-е", "6000-е (пригородные)"),
-    ("7000-е", "7000-е «Ласточка»"),
-)
+MIN_YEAR = 2027  # уведомлять о новых файлах с датой этого года и позже
 STATE = pathlib.Path("mtppk_tariff_state.json")
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
@@ -55,9 +52,13 @@ def fetch(url):
     raise last
 
 
+def key(e):
+    return f"{e['label']}|{e['date']}|{e['link']}"
+
+
 def parse(page):
     soup = BeautifulSoup(page, "html.parser")
-    section, prev = None, ""
+    prev = ""
     found = {}
     for node in soup.descendants:
         if isinstance(node, Comment):
@@ -66,15 +67,8 @@ def parse(page):
             if node.parent is not None and node.parent.name in ("script", "style"):
                 continue
             s = re.sub(r"\s+", " ", str(node)).strip()
-            if not s:
-                continue
-            for marker, name in SECTIONS:
-                if marker in s:
-                    section = name
-                    break
-            else:
-                if not PATTERN.search(s):
-                    prev = s
+            if s and not PATTERN.search(s):
+                prev = s
         elif isinstance(node, Tag) and node.name == "a":
             text = re.sub(r"\s+", " ", node.get_text(" ", strip=True)).strip()
             m = PATTERN.search(text)
@@ -84,53 +78,52 @@ def parse(page):
             link = ""
             if href and not href.startswith(("#", "javascript")):
                 link = urljoin(BASE, href)
-            e = {"section": section or "прочее", "label": prev,
-                 "text": m.group(0), "date": m.group(1), "link": link}
+            e = {"label": prev, "text": m.group(0), "date": m.group(1), "link": link}
             found[key(e)] = e
     return list(found.values())
 
 
-def key(e):
-    return f"{e['section']}|{e['label']}|{e['date']}|{e['link']}"
-
-
-def message(e):
-    mark = "🔔 " if int(e["date"][-4:]) >= 2027 else ""
-    lines = [
-        f"{mark}МТППК: на странице тарифов появилось обновление",
-        f"{e['section']} · {e['label']}",
-        e["text"],
-        e["link"] if e["link"] else "(ссылку на файл определить не удалось)",
-        URL,
-    ]
-    return "\n".join(lines)
+def send_alert(entries):
+    head = (f"🔔 МТППК: на странице тарифов появились файлы с датой "
+            f"{MIN_YEAR} года или позже ({len(entries)})\n{URL}\n")
+    chunks, cur = [], head
+    for e in entries:
+        block = f"\n• {e['label']} — с {e['date']}\n{e['link'] or '(ссылка не определена)'}\n"
+        if len(cur) + len(block) > 3800:
+            chunks.append(cur)
+            cur = "(продолжение)\n"
+        cur += block
+    chunks.append(cur)
+    for c in chunks:
+        tg(TARGET, c)
 
 
 state = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}
 
 
 def save():
-    state["items"] = state.get("items", [])[-300:]
+    state["items"] = state.get("items", [])[-600:]
     STATE.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
 
 
 try:
     entries = parse(fetch(URL))
     for e in entries:
-        print(e["section"], "|", e["label"], "|", e["text"], "|", e["link"])
+        print(e["label"], "|", e["text"], "|", e["link"])
     if not entries:
         raise RuntimeError("на странице не найдено ни одной строки «Узнать … с ДД.ММ.ГГГГ»")
 
     known = state.get("items")
     if known is None:
         state["items"] = [key(e) for e in entries]
-        lines = [f"{e['section']} · {e['label']}: с {e['date']}" for e in entries]
-        notify_admin("Слежу за тарифами МТППК. Сейчас на странице:\n" + "\n".join(lines))
+        notify_admin(f"Слежу за тарифами МТППК. Файлов на странице: {len(entries)}. "
+                     f"Напишу, когда появятся новые с датой {MIN_YEAR} года или позже.")
     else:
-        for e in entries:
-            if key(e) not in known:
-                tg(TARGET, message(e))
-                known.append(key(e))
+        new = [e for e in entries if key(e) not in known]
+        alert = [e for e in new if int(e["date"][-4:]) >= MIN_YEAR]
+        if alert:
+            send_alert(alert)
+        known.extend(key(e) for e in new)
         state["items"] = known
     state["fails"] = 0
     save()
