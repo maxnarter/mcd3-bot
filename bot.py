@@ -15,6 +15,7 @@ KEYWORDS = ("d3", "мцд", "задерж", "опозд", "медленн", "с�
             "внимание", "нет движения", "сбо", "раменск", "мцд-3", "транзит")
 EXCLUDE = ("модернизац", "ремонтн")  # слова-исключения строчными, например ("ремонтн",)
 MIN_LEN = 40
+LONG_LEN = 400  # длиннее этого текст сворачивается в цитату
 STATE = pathlib.Path("state.json")
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
@@ -57,6 +58,24 @@ def notify_admin(text):
         api("sendMessage", {"chat_id": ADMIN_ID, "text": text})
     except Exception:
         pass
+
+
+def fmt(text, prefix):
+    esc = html.escape(text, quote=False)
+    if len(text) > LONG_LEN:
+        return f"{prefix}\n<blockquote expandable>{esc}</blockquote>"
+    return f"{prefix} {esc}"
+
+
+def sentences(text):
+    parts = re.split(r'(?<=[.!?…])\s+(?=[А-ЯЁA-Z«"“(\d])', text.strip())
+    return [p.strip() for p in parts if p.strip()]
+
+
+def update_body(old, new):
+    old_s = set(sentences(old))
+    changed = [s for s in sentences(new) if s not in old_s]
+    return " ".join(changed) if changed else new
 
 
 def fetch(url):
@@ -104,7 +123,7 @@ def all_banners():
 
 
 def fresh():
-    return {"hash": "", "msg_id": None, "miss": 0, "n": 0}
+    return {"hash": "", "raw": "", "msg_id": None, "miss": 0, "n": 0}
 
 
 def save(state):
@@ -127,16 +146,17 @@ try:
     if cur:
         st["miss"] = 0
         if h != st.get("hash", ""):
-            esc = html.escape(cur, quote=False)
             if st.get("msg_id") is None:
-                st["msg_id"] = send(f"🕐 {esc}")
+                st["msg_id"] = send(fmt(cur, "🕐"))
                 st["n"] = 0
             else:
                 n = st.get("n", 0) + 1
                 label = "Обновление" if n == 1 else f"Обновление {n}"
-                reply(st["msg_id"], f"☝🏻 <b>{label}:</b> {esc}")
+                body = update_body(st.get("raw", ""), cur)
+                reply(st["msg_id"], fmt(body, f"☝🏻 <b>{label}:</b>"))
                 st["n"] = n
             st["hash"] = h
+            st["raw"] = cur
     elif st.get("msg_id") is not None:
         st["miss"] = st.get("miss", 0) + 1
         if st["miss"] >= 2:
