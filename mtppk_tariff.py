@@ -84,7 +84,7 @@ def parse(page):
 
 
 def send_alert(entries):
-    head = (f"🔔 МТППК: на странице тарифов появились файлы с датой "
+    head = (f"📢 МТППК: на странице тарифов появились новые таблицы "
             f"{MIN_YEAR} года или позже ({len(entries)})\n{URL}\n")
     chunks, cur = [], head
     for e in entries:
