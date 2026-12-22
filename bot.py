@@ -72,10 +72,19 @@ def sentences(text):
     return [p.strip() for p in parts if p.strip()]
 
 
+def strip_attention(s):
+    new = re.sub(r"(?i)^внимание\s*[!:.]*\s*", "", s).strip()
+    if new != s and new:
+        new = new[0].upper() + new[1:]
+    return new
+
+
 def update_body(old, new):
-    old_s = set(sentences(old))
-    changed = [s for s in sentences(new) if s not in old_s]
-    return " ".join(changed) if changed else new
+    old_s = {strip_attention(s) for s in sentences(old)}
+    new_s = [strip_attention(s) for s in sentences(new)]
+    new_s = [s for s in new_s if s]
+    changed = [s for s in new_s if s not in old_s]
+    return " ".join(changed or new_s) or new
 
 
 def fetch(url):
