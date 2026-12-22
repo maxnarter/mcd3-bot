@@ -1,122 +1,181 @@
-import requests, json, pathlib, os, sys, html, re, time
-from urllib.parse import urljoin
+import requests, hashlib, json, pathlib, re, os, sys, html, time
 from bs4 import BeautifulSoup
-import urllib3
 
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-
-BOT_TOKEN = os.environ["BOT_TOKEN"]
+TOKEN = os.environ["BOT_TOKEN"]
+CHANNEL = os.environ["CHANNEL"]
 ADMIN_ID = os.environ["ADMIN_ID"]
-# если секрет NEWS_CHANNEL не задан, уведомления придут вам в личку
-TARGET = os.environ.get("NEWS_CHANNEL") or ADMIN_ID
 
-URL = "https://mtppk.ru/news"
-BASE = "https://mtppk.ru"
-SKIP = ("рассказали о безопасности", "расскажем о путешествующих", "зацепинг", "это очень опасно", "калязин", "углич", "сонково", "земцы", "жарковский", "селигер")
-LINK_RE = re.compile(r"^(https://mtppk\.ru)?/news/[^/?#]+/?$")
-STATE = pathlib.Path("mtppk_state.json")
+# Зеленоград-Крюково = 80710, Ипподром = 9802
+PAGES = {
+    "В сторону Ипподрома": "https://www.tutu.ru/rasp.php?st1=80710&st2=9802",
+    "В сторону Зеленограда (Крюково)": "https://www.tutu.ru/rasp.php?st1=9802&st2=80710",
+}
+SELECTOR = ".mhcs.kite-text-neutral-primary"
+KEYWORDS = ("d3", "мцд", "задерж", "опозд", "медленн", "сокращ", "отмен",
+            "внимание", "нет движения", "сбо", "раменск", "люберц", "быково")
+EXCLUDE = ()  # слова-исключения строчными, например ("ремонтн",)
+MIN_LEN = 40
+LONG_LEN = 400  # длиннее этого текст сворачивается в цитату
+STATE = pathlib.Path("state.json")
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
     "Accept": "text/html,application/xhtml+xml",
     "Accept-Language": "ru-RU,ru;q=0.9",
 }
-TG = f"https://api.telegram.org/bot{BOT_TOKEN}"
+API = f"https://api.telegram.org/bot{TOKEN}"
+FOOTER = '\n\nИсточник: <a href="https://www.tutu.ru/rasp.php?st1=80710&amp;st2=9802">Tutu.ru</a>'
 
 
-def tg(chat, text, html_mode=False):
-    payload = {"chat_id": chat, "text": text,
-               "link_preview_options": {"is_disabled": True}}
-    if html_mode:
-        payload["parse_mode"] = "HTML"
-    r = requests.post(f"{TG}/sendMessage", json=payload, timeout=20)
+class LoadError(Exception):
+    pass
+
+
+def api(method, payload):
+    r = requests.post(f"{API}/{method}", json=payload, timeout=20)
     r.raise_for_status()
+    return r.json()["result"]
+
+
+def send(text):
+    return api("sendMessage", {
+        "chat_id": CHANNEL, "text": text + FOOTER, "parse_mode": "HTML",
+        "link_preview_options": {"is_disabled": True},
+    })["message_id"]
+
+
+def reply(msg_id, text, footer=True):
+    api("sendMessage", {
+        "chat_id": CHANNEL,
+        "text": text + (FOOTER if footer else ""),
+        "parse_mode": "HTML",
+        "reply_parameters": {"message_id": msg_id, "allow_sending_without_reply": True},
+        "link_preview_options": {"is_disabled": True},
+    })
 
 
 def notify_admin(text):
     try:
-        tg(ADMIN_ID, text)
+        api("sendMessage", {"chat_id": ADMIN_ID, "text": text})
     except Exception:
         pass
+
+
+def fmt(text, prefix):
+    esc = html.escape(text, quote=False)
+    if len(text) > LONG_LEN:
+        return f"{prefix}\n<blockquote expandable>{esc}</blockquote>"
+    return f"{prefix} {esc}"
+
+
+def sentences(text):
+    parts = re.split(r'(?<=[.!?…])\s+(?=[А-ЯЁA-Z«"“(\d])', text.strip())
+    return [p.strip() for p in parts if p.strip()]
+
+
+def update_body(old, new):
+    old_s = sentences(old)
+    new_s = sentences(new)
+    if not old_s:
+        return new
+    if all(s in new_s for s in old_s):
+        added = [s for s in new_s if s not in old_s]
+        if added:
+            return " ".join(added)
+    return new
 
 
 def fetch(url):
     last = None
     for i in range(2):
         try:
-            r = requests.get(url, headers=HEADERS, timeout=(10, 25), verify=False)
+            r = requests.get(url, headers=HEADERS, timeout=(10, 25))
             r.raise_for_status()
             return r.text
         except Exception as e:
             last = e
-            print("попытка", i + 1, "не удалась:", e)
+            print("  попытка", i + 1, "не удалась:", e)
             time.sleep(3)
     raise last
 
 
-def news_items():
-    soup = BeautifulSoup(fetch(URL), "html.parser")
-    order, best = [], {}
-    for a in soup.find_all("a", href=True):
-        href = a["href"].strip()
-        if not LINK_RE.match(href):
+def banner_texts(url):
+    soup = BeautifulSoup(fetch(url), "html.parser")
+    found = []
+    for el in soup.select(SELECTOR):
+        t = re.sub(r"\s+", " ", el.get_text(" ", strip=True)).strip()
+        print("  кандидат:", t[:120])
+        low = t.lower()
+        if (len(t) >= MIN_LEN
+                and any(k in low for k in KEYWORDS)
+                and not any(x in low for x in EXCLUDE)):
+            found.append(t)
+    return found
+
+
+def all_banners():
+    texts, errors = [], []
+    for name, url in PAGES.items():
+        print(name)
+        try:
+            found = banner_texts(url)
+        except Exception as e:
+            print("  ошибка загрузки:", e)
+            errors.append(f"{name}: {e}")
             continue
-        link = urljoin(BASE, href)
-        if link not in order:
-            order.append(link)
-        attr = re.sub(r"\s+", " ", a.get("title") or "").strip()
-        text = re.sub(r"\s+", " ", a.get_text(" ", strip=True)).strip()
-        if attr:
-            cand = (2, attr)
-        elif text:
-            cand = (1, text)
-        else:
-            continue
-        cur = best.get(link)
-        if (cur is None or cand[0] > cur[0]
-                or (cand[0] == cur[0] and len(cand[1]) > len(cur[1]))):
-            best[link] = cand
-    return [(link, best[link][1]) for link in order if link in best]
+        for t in found:
+            if t not in texts:
+                texts.append(t)
+    return "\n\n".join(texts), errors
 
 
-state = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}
-known = state.setdefault("seen", [])
+def fresh():
+    return {"hash": "", "raw": "", "msg_id": None, "miss": 0, "n": 0}
 
 
-def save():
-    state["seen"] = known[-300:]
+def save(state):
     STATE.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
 
 
-try:
-    items = news_items()
-    for l, t in items[:10]:
-        print(l, "|", t)
-    if not items:
-        raise RuntimeError("на странице не найдено ни одной новости")
+state = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}
+st = state.get("d3")
+if not isinstance(st, dict):
+    st = fresh()
 
-    if not known:
-        known.extend(link for link, _ in items)
-        save()
-        notify_admin(f"Мониторинг mtppk.ru запущен. Запомнил новостей: {len(items)}")
-    else:
-        for link, title in reversed(items):
-            if link in known:
-                continue
-            known.append(link)
-            if any(s in title.lower() for s in SKIP):
-                print("пропущено:", title)
-                save()
-                continue
-            tg(TARGET,
-               f'🆕<b> МТ ППК: {html.escape(title, quote=False)}</b>\n\n<a href="{link}">Читать на сайте</a>',
-               html_mode=True)
-            save()
+try:
+    cur, errors = all_banners()
+    if not cur and errors:
+        raise LoadError("; ".join(errors))
     state["fails"] = 0
-    save()
-except Exception as e:
+
+    h = hashlib.md5(cur.encode()).hexdigest() if cur else ""
+
+    if cur:
+        st["miss"] = 0
+        if h != st.get("hash", ""):
+            if st.get("msg_id") is None:
+                st["msg_id"] = send(fmt(cur, "🕐"))
+                st["n"] = 0
+            else:
+                n = st.get("n", 0) + 1
+                label = "Обновление" if n == 1 else f"Обновление {n}"
+                body = update_body(st.get("raw", ""), cur)
+                reply(st["msg_id"], fmt(body, f"☝🏻 <b>{label}:</b>"))
+                st["n"] = n
+            st["hash"] = h
+            st["raw"] = cur
+    elif st.get("msg_id") is not None:
+        st["miss"] = st.get("miss", 0) + 1
+        if st["miss"] >= 2:
+            reply(st["msg_id"], "✅ Предупреждение снято", footer=False)
+            st = fresh()
+
+    state["d3"] = st
+    save(state)
+except LoadError as e:
     state["fails"] = state.get("fails", 0) + 1
-    save()
-    print("ошибка:", e)
+    save(state)
     if state["fails"] in (3, 36):
-        notify_admin(f"МТППК-бот: ошибка {state['fails']} раз подряд: {e}")
-sys.exit(0)
+        notify_admin(f"Tutu не открывается {state['fails']} проверок подряд: {e}")
+except Exception as e:
+    notify_admin(f"Ошибка скрипта: {e}")
+    sys.exit(1)
