@@ -10,9 +10,15 @@ ADMIN_ID = os.environ["ADMIN_ID"]
 # если секрет NEWS_CHANNEL не задан, уведомления придут вам в личку
 TARGET = os.environ.get("NEWS_CHANNEL") or ADMIN_ID
 
-URL = "https://mtppk.ru/news"
+# (адрес страницы со списком, значок в уведомлении)
+SOURCES = (
+    ("https://mtppk.ru/news", "🆕"),
+    ("https://mtppk.ru/news/index.php?section=200", "🚨"),
+)
 BASE = "https://mtppk.ru"
-SKIP = ("рассказали о безопасности", "провели урок безопасности", "расскажем о путешествующих", "зацепинг", "это очень опасно", "калязин", "углич", "ржев", "сонково", "земцы", "жарковский", "селигер")
+SKIP = ("рассказали о безопасности", "провели урок безопасности", "расскажем о путешествующих", "зацепинг", "это очень опасно", "калязин", "углич", "ржев", "сонково", "земцы", "жарковский", "селигер")  # строчными; оставьте здесь свои фразы
+# сколько самых свежих материалов отправить при подключении нового источника
+SEND_LATEST_ON_INIT = 1
 LINK_RE = re.compile(r"^(https://mtppk\.ru)?/news/[^/?#]+/?$")
 STATE = pathlib.Path("mtppk_state.json")
 HEADERS = {
@@ -53,8 +59,8 @@ def fetch(url):
     raise last
 
 
-def news_items():
-    soup = BeautifulSoup(fetch(URL), "html.parser")
+def news_items(url):
+    soup = BeautifulSoup(fetch(url), "html.parser")
     order, best = [], {}
     for a in soup.find_all("a", href=True):
         href = a["href"].strip()
@@ -80,36 +86,62 @@ def news_items():
 
 state = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}
 known = state.setdefault("seen", [])
+had_known = bool(known)
+if "inited" not in state:
+    # старый файл состояния: первый источник уже отслеживался
+    state["inited"] = [SOURCES[0][0]] if had_known else []
+inited = state["inited"]
 
 
 def save():
-    state["seen"] = known[-300:]
+    state["seen"] = known[-500:]
     STATE.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
 
 
 try:
-    items = news_items()
-    for l, t in items[:10]:
-        print(l, "|", t)
-    if not items:
-        raise RuntimeError("на странице не найдено ни одной новости")
+    to_send, errors, total = [], [], 0
+    for url, icon in SOURCES:
+        try:
+            items = news_items(url)
+        except Exception as e:
+            print("ошибка загрузки", url, ":", e)
+            errors.append(f"{url}: {e}")
+            continue
+        print(url)
+        for l, t in items[:10]:
+            print("  ", l, "|", t)
+        total += len(items)
+        if url not in inited:
+            # источник подключён впервые: старое запоминаем молча
+            fresh_items = [(l, t) for l, t in items if l not in known]
+            n_latest = SEND_LATEST_ON_INIT if had_known else 0
+            for l, t in fresh_items[:n_latest]:
+                to_send.append((l, t, icon))
+            for l, t in fresh_items[n_latest:]:
+                known.append(l)
+            inited.append(url)
+        else:
+            for l, t in items:
+                if l not in known and all(l != x[0] for x in to_send):
+                    to_send.append((l, t, icon))
 
-    if not known:
-        known.extend(link for link, _ in items)
+    if total == 0:
+        raise RuntimeError("ни одной новости не найдено: " + "; ".join(errors))
+
+    if not had_known:
         save()
-        notify_admin(f"Мониторинг mtppk.ru запущен. Запомнил новостей: {len(items)}")
+        notify_admin(f"Мониторинг mtppk.ru запущен. Запомнил материалов: {len(known)}")
     else:
-        for link, title in reversed(items):
-            if link in known:
-                continue
-            known.append(link)
+        for link, title, icon in reversed(to_send):
             if any(s in title.lower() for s in SKIP):
                 print("пропущено:", title)
+                known.append(link)
                 save()
                 continue
             tg(TARGET,
-               f'🆕<b> МТ ППК: {html.escape(title, quote=False)}</b>\n\n<a href="{link}">Читать на сайте</a>',
+               f'{icon} <b>{html.escape(title, quote=False)}</b>\n\n<a href="{link}">Читать на сайте</a>',
                html_mode=True)
+            known.append(link)
             save()
     state["fails"] = 0
     save()
