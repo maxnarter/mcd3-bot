@@ -1,2 +1,2 @@
 # mcd3-bot
-just a regular bot which informs passengers about delays, cancels of commute trains and another similiar situations
+its a fun project that was made in november 2024 and now its the 3rd version of him!)
