@@ -7,13 +7,12 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 BOT_TOKEN = os.environ["BOT_TOKEN"]
 ADMIN_ID = os.environ["ADMIN_ID"]
-# если секрет NEWS_CHANNEL не задан, уведомления придут вам в личку
 TARGET = os.environ.get("NEWS_CHANNEL") or ADMIN_ID
 
 URL = "https://mtppk.ru/passengers/stoimost"
 BASE = "https://mtppk.ru"
 PATTERN = re.compile(r"Узнать\b.{0,60}?\bс\s+(\d{2}\.\d{2}\.\d{4})", re.I)
-MIN_YEAR = 2027  # уведомлять о новых файлах с датой этого года и позже
+MIN_YEAR = 2027
 STATE = pathlib.Path("mtppk_tariff_state.json")
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
