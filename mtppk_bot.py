@@ -7,17 +7,14 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 BOT_TOKEN = os.environ["BOT_TOKEN"]
 ADMIN_ID = os.environ["ADMIN_ID"]
-# если секрет NEWS_CHANNEL не задан, уведомления придут вам в личку
 TARGET = os.environ.get("NEWS_CHANNEL") or ADMIN_ID
 
-# (адрес страницы со списком, значок в уведомлении)
 SOURCES = (
     ("https://mtppk.ru/news", "🆕 <b>МТ ППК:</b>"),
     ("https://mtppk.ru/news/index.php?section=200", "📆 <b>МТ ППК:</b>"),
 )
 BASE = "https://mtppk.ru"
-SKIP = ("рассказали о безопасности", "провели урок безопасности", "расскажем о путешествующих", "зацепинг", "это очень опасно", "калязин", "углич", "ржев", "савёлово", "сонково", "удомля", "земцы", "жарковский", "селигер")  # строчными; оставьте здесь свои фразы
-# сколько самых свежих материалов отправить при подключении нового источника
+SKIP = ("рассказали о безопасности", "провели урок безопасности", "расскажем о путешествующих", "зацепинг", "это очень опасно", "калязин", "углич", "ржев", "савёлово", "сонково", "удомля", "земцы", "жарковский", "селигер")
 SEND_LATEST_ON_INIT = 1
 LINK_RE = re.compile(r"^(https://mtppk\.ru)?/news/[^/?#]+/?$")
 STATE = pathlib.Path("mtppk_state.json")
@@ -88,7 +85,6 @@ state = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}
 known = state.setdefault("seen", [])
 had_known = bool(known)
 if "inited" not in state:
-    # старый файл состояния: первый источник уже отслеживался
     state["inited"] = [SOURCES[0][0]] if had_known else []
 inited = state["inited"]
 
@@ -112,7 +108,6 @@ try:
             print("  ", l, "|", t)
         total += len(items)
         if url not in inited:
-            # источник подключён впервые: старое запоминаем молча
             fresh_items = [(l, t) for l, t in items if l not in known]
             n_latest = SEND_LATEST_ON_INIT if had_known else 0
             for l, t in fresh_items[:n_latest]:
