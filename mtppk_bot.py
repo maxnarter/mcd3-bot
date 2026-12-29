@@ -31,7 +31,6 @@ def safe(e):
 
 
 def clean_title(title):
-    # убирает «2027 года» / «2027 г.» из заголовка при показе
     return re.sub(r"\s*\b2027\s*(?:года|г\.?)(?![а-яё])", "", title, flags=re.I)
 
 
