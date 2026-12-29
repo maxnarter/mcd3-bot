@@ -16,7 +16,7 @@ KEYWORDS = ("d3", "мцд", "задерж", "опозд", "медленн", "с�
             "внимание", "нет движения", "сбо", "раменск", "мцд-3", "транзит")
 EXCLUDE = ("модернизац", "ремонтн")  # слова-исключения строчными, например ("ремонтн",)
 MIN_LEN = 40
-LONG_LEN = 430  # длиннее этого текст сворачивается в цитату
+LONG_LEN = 440
 STATE = pathlib.Path("state.json")
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
