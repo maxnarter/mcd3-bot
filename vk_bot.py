@@ -10,6 +10,10 @@ STATE = pathlib.Path("vk_state.json")
 TG = f"https://api.telegram.org/bot{BOT_TOKEN}"
 
 
+def safe(e):
+    return str(e).replace(BOT_TOKEN, "***").replace(VK_TOKEN, "***")
+
+
 def tg(method, payload):
     r = requests.post(f"{TG}/{method}", json=payload, timeout=20)
     r.raise_for_status()
@@ -24,7 +28,7 @@ def notify_admin(text):
 
 
 def vk_posts():
-    r = requests.get("https://api.vk.com/method/wall.get", params={
+    r = requests.post("https://api.vk.com/method/wall.get", data={
         "domain": DOMAIN, "count": 10, "filter": "owner",
         "access_token": VK_TOKEN, "v": "5.199",
     }, timeout=20)
@@ -71,7 +75,7 @@ def publish(item):
             })
             return
         except Exception as e:
-            print("не удалось отправить фото:", e)
+            print("не удалось отправить фото:", safe(e))
 
     raw = text[:3800] + ("…" if len(text) > 3800 else "")
     body = html.escape(raw, quote=False) if raw else "Новая запись"
@@ -104,7 +108,7 @@ try:
 except Exception as e:
     state["fails"] = state.get("fails", 0) + 1
     STATE.write_text(json.dumps(state), encoding="utf-8")
-    print("ошибка:", e)
+    print("ошибка:", safe(e))
     if state["fails"] in (3, 36):
-        notify_admin(f"VK-бот: ошибка {state['fails']} раз подряд: {e}")
+        notify_admin(f"VK-бот: ошибка {state['fails']} раз подряд: {safe(e)}")
     sys.exit(0)
