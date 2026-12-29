@@ -5,6 +5,8 @@ TOKEN = os.environ["BOT_TOKEN"]
 CHANNEL = os.environ["CHANNEL"]
 ADMIN_ID = os.environ["ADMIN_ID"]
 
+# Зеленоград-Крюково = 80710, Ипподром = 9802
+# Название страницы служит ключом в state.json: при переименовании ветки сбросятся
 PAGES = {
     "В сторону Раменского (Ипподрома)": "https://www.tutu.ru/rasp.php?st1=80710&st2=9802",
     "В сторону Зеленограда (Крюково)": "https://www.tutu.ru/rasp.php?st1=9802&st2=80710",
@@ -12,9 +14,9 @@ PAGES = {
 SELECTOR = ".mhcs.kite-text-neutral-primary"
 KEYWORDS = ("d3", "мцд", "задерж", "опозд", "медленн", "сокращ", "отмен",
             "внимание", "нет движения", "сбо", "раменск", "мцд-3", "транзит")
-EXCLUDE = ("модернизац", "ремонтн")
+EXCLUDE = ("модернизац", "ремонтн")  # слова-исключения строчными, например ("ремонтн",)
 MIN_LEN = 40
-LONG_LEN = 440
+LONG_LEN = 430  # длиннее этого текст сворачивается в цитату
 STATE = pathlib.Path("state.json")
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
@@ -30,6 +32,7 @@ class LoadError(Exception):
 
 
 def safe(e):
+    # убирает токен из текста ошибки (в адресе запроса он виден)
     return str(e).replace(TOKEN, "***")
 
 
@@ -90,6 +93,12 @@ def update_body(old, new):
     return " ".join(changed or new_s) or new
 
 
+def norm_hash(text):
+    # «Внимание!» при сравнении плашек не учитывается
+    norm = " ".join(strip_attention(s) for s in sentences(text))
+    return hashlib.md5(norm.encode()).hexdigest()
+
+
 def fetch(url):
     last = None
     for i in range(2):
@@ -118,20 +127,20 @@ def banner_texts(url):
     return found
 
 
-def all_banners():
-    texts, errors = [], []
+def page_texts():
+    """{название страницы: текст плашек на ней ('' если нет, None если не загрузилась)}"""
+    texts, errors = {}, []
     for name, url in PAGES.items():
         print(name)
         try:
             found = banner_texts(url)
         except Exception as e:
-            print("  ошибка загрузки:", e)
-            errors.append(f"{name}: {e}")
+            print("  ошибка загрузки:", safe(e))
+            errors.append(f"{name}: {safe(e)}")
+            texts[name] = None
             continue
-        for t in found:
-            if t not in texts:
-                texts.append(t)
-    return "\n\n".join(texts), errors
+        texts[name] = "\n\n".join(dict.fromkeys(found))
+    return texts, errors
 
 
 def fresh():
@@ -143,40 +152,90 @@ def save(state):
 
 
 state = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}
-st = state.get("d3")
-if not isinstance(st, dict):
-    st = fresh()
+threads = state.setdefault("threads", {})
+for _name in PAGES:
+    if not isinstance(threads.get(_name), dict):
+        threads[_name] = fresh()
 
-try:
-    cur, errors = all_banners()
-    if not cur and errors:
-        raise LoadError("; ".join(errors))
-    state["fails"] = 0
 
-    norm = " ".join(strip_attention(s) for s in sentences(cur))
-    h = hashlib.md5(norm.encode()).hexdigest() if cur else ""
+def thread_n(msg_id):
+    # номер последнего обновления в ветке (ветка может быть общей для двух страниц)
+    return max((t.get("n", 0) for t in threads.values() if t.get("msg_id") == msg_id), default=0)
 
+
+def set_n(msg_id, n):
+    for t in threads.values():
+        if t.get("msg_id") == msg_id:
+            t["n"] = n
+
+
+def find_twin(name, h, same_msg=None):
+    # другая страница, у которой уже есть пост с такой же плашкой
+    for other, t in threads.items():
+        if other == name or t.get("msg_id") is None:
+            continue
+        if same_msg is not None and t["msg_id"] != same_msg:
+            continue
+        if t.get("hash") == h:
+            return t
+    return None
+
+
+def process(name, cur, texts):
+    st = threads[name]
     if cur:
         st["miss"] = 0
-        if h != st.get("hash", ""):
-            if st.get("msg_id") is None:
+        h = norm_hash(cur)
+        if h == st.get("hash"):
+            return
+        if st.get("msg_id") is None:
+            twin = find_twin(name, h)
+            if twin:
+                # та же плашка уже опубликована по другой странице: общий пост
+                st["msg_id"] = twin["msg_id"]
+                st["n"] = thread_n(twin["msg_id"])
+            else:
                 st["msg_id"] = send(fmt(cur, "🕐"))
                 st["n"] = 0
+        else:
+            mid = st["msg_id"]
+            if find_twin(name, h, same_msg=mid):
+                # это обновление уже отправлено по другой странице
+                st["n"] = thread_n(mid)
             else:
-                n = st.get("n", 0) + 1
+                n = thread_n(mid) + 1
                 label = "Обновление" if n == 1 else f"Обновление {n}"
                 body = update_body(st.get("raw", ""), cur)
-                reply(st["msg_id"], fmt(body, f"☝🏻 <b>{label}:</b>"))
-                st["n"] = n
-            st["hash"] = h
-            st["raw"] = cur
+                reply(mid, fmt(body, f"☝🏻 <b>{label}:</b>"))
+                set_n(mid, n)
+        st["hash"] = h
+        st["raw"] = cur
     elif st.get("msg_id") is not None:
         st["miss"] = st.get("miss", 0) + 1
         if st["miss"] >= 2:
-            reply(st["msg_id"], "✅ Предупреждение снято", footer=False)
-            st = fresh()
+            mid = st["msg_id"]
+            others = [o for o, t in threads.items()
+                      if o != name and t.get("msg_id") == mid]
+            if any(texts.get(o) != "" for o in others):
+                # на другой странице эта плашка ещё висит: молча отцепляемся
+                threads[name] = fresh()
+            else:
+                reply(mid, "✅ Предупреждение снято", footer=False)
+                for t_name in [name] + others:
+                    threads[t_name] = fresh()
 
-    state["d3"] = st
+
+try:
+    texts, errors = page_texts()
+    if all(v is None for v in texts.values()):
+        raise LoadError("; ".join(errors))
+    state["fails"] = 0
+
+    for name, cur in texts.items():
+        if cur is None:
+            continue  # страница не загрузилась: ветку не трогаем
+        process(name, cur, texts)
+        save(state)
     save(state)
 except LoadError as e:
     state["fails"] = state.get("fails", 0) + 1
