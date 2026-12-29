@@ -15,7 +15,7 @@ KEYWORDS = ("d3", "мцд", "задерж", "опозд", "медленн", "с�
             "внимание", "нет движения", "сбо", "раменск", "мцд-3", "транзит")
 EXCLUDE = ("модернизац", "ремонтн")  # слова-исключения строчными, например ("ремонтн",)
 MIN_LEN = 40
-LONG_LEN = 430  # длиннее этого текст сворачивается в цитату
+LONG_LEN = 440  # длиннее этого текст сворачивается в цитату
 STATE = pathlib.Path("state.json")
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
@@ -28,6 +28,11 @@ FOOTER = '\n\nИсточник: <a href="https://www.tutu.ru/rasp.php?st1=80710&
 
 class LoadError(Exception):
     pass
+
+
+def safe(e):
+    # убирает токен из текста ошибки (в адресе запроса он виден)
+    return str(e).replace(TOKEN, "***")
 
 
 def api(method, payload):
@@ -150,7 +155,9 @@ try:
         raise LoadError("; ".join(errors))
     state["fails"] = 0
 
-    h = hashlib.md5(cur.encode()).hexdigest() if cur else ""
+    # «Внимание!» при сравнении плашек не учитывается
+    norm = " ".join(strip_attention(s) for s in sentences(cur))
+    h = hashlib.md5(norm.encode()).hexdigest() if cur else ""
 
     if cur:
         st["miss"] = 0
@@ -178,7 +185,7 @@ except LoadError as e:
     state["fails"] = state.get("fails", 0) + 1
     save(state)
     if state["fails"] in (3, 36):
-        notify_admin(f"Tutu не открывается {state['fails']} проверок подряд: {e}")
+        notify_admin(f"Tutu не открывается {state['fails']} проверок подряд: {safe(e)}")
 except Exception as e:
-    notify_admin(f"Ошибка скрипта: {e}")
+    notify_admin(f"Ошибка скрипта: {safe(e)}")
     sys.exit(1)
