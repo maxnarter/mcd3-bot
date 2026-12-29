@@ -30,6 +30,11 @@ def safe(e):
     return str(e).replace(BOT_TOKEN, "***")
 
 
+def clean_title(title):
+    # убирает «2027 года» / «2027 г.» из заголовка при показе
+    return re.sub(r"\s*\b2027\s*(?:года|г\.?)(?![а-яё])", "", title, flags=re.I)
+
+
 def tg(chat, text, html_mode=False):
     payload = {"chat_id": chat, "text": text,
                "link_preview_options": {"is_disabled": True}}
@@ -138,7 +143,7 @@ try:
                 save()
                 continue
             tg(TARGET,
-               f'{icon} <b>{html.escape(title, quote=False)}</b>\n\n<a href="{link}">Читать на сайте</a>',
+               f'{icon} <b>{html.escape(clean_title(title), quote=False)}</b>\n\n<a href="{link}">Читать на сайте</a>',
                html_mode=True)
             known.append(link)
             save()
