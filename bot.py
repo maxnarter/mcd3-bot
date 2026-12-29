@@ -5,7 +5,6 @@ TOKEN = os.environ["BOT_TOKEN"]
 CHANNEL = os.environ["CHANNEL"]
 ADMIN_ID = os.environ["ADMIN_ID"]
 
-# Зеленоград-Крюково = 80710, Ипподром = 9802
 PAGES = {
     "В сторону Раменского (Ипподрома)": "https://www.tutu.ru/rasp.php?st1=80710&st2=9802",
     "В сторону Зеленограда (Крюково)": "https://www.tutu.ru/rasp.php?st1=9802&st2=80710",
@@ -13,9 +12,9 @@ PAGES = {
 SELECTOR = ".mhcs.kite-text-neutral-primary"
 KEYWORDS = ("d3", "мцд", "задерж", "опозд", "медленн", "сокращ", "отмен",
             "внимание", "нет движения", "сбо", "раменск", "мцд-3", "транзит")
-EXCLUDE = ("модернизац", "ремонтн")  # слова-исключения строчными, например ("ремонтн",)
+EXCLUDE = ("модернизац", "ремонтн")
 MIN_LEN = 40
-LONG_LEN = 440  # длиннее этого текст сворачивается в цитату
+LONG_LEN = 440
 STATE = pathlib.Path("state.json")
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
@@ -31,7 +30,6 @@ class LoadError(Exception):
 
 
 def safe(e):
-    # убирает токен из текста ошибки (в адресе запроса он виден)
     return str(e).replace(TOKEN, "***")
 
 
@@ -155,7 +153,6 @@ try:
         raise LoadError("; ".join(errors))
     state["fails"] = 0
 
-    # «Внимание!» при сравнении плашек не учитывается
     norm = " ".join(strip_attention(s) for s in sentences(cur))
     h = hashlib.md5(norm.encode()).hexdigest() if cur else ""
 
