@@ -26,6 +26,10 @@ HEADERS = {
 TG = f"https://api.telegram.org/bot{BOT_TOKEN}"
 
 
+def safe(e):
+    return str(e).replace(BOT_TOKEN, "***")
+
+
 def tg(chat, text, html_mode=False):
     payload = {"chat_id": chat, "text": text,
                "link_preview_options": {"is_disabled": True}}
@@ -100,8 +104,8 @@ try:
         try:
             items = news_items(url)
         except Exception as e:
-            print("ошибка загрузки", url, ":", e)
-            errors.append(f"{url}: {e}")
+            print("ошибка загрузки", url, ":", safe(e))
+            errors.append(f"{url}: {safe(e)}")
             continue
         print(url)
         for l, t in items[:10]:
@@ -143,7 +147,7 @@ try:
 except Exception as e:
     state["fails"] = state.get("fails", 0) + 1
     save()
-    print("ошибка:", e)
+    print("ошибка:", safe(e))
     if state["fails"] in (3, 36):
-        notify_admin(f"МТППК-бот: ошибка {state['fails']} раз подряд: {e}")
+        notify_admin(f"МТППК-бот: ошибка {state['fails']} раз подряд: {safe(e)}")
 sys.exit(0)
