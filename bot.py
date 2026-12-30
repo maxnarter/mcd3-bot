@@ -83,6 +83,10 @@ def strip_attention(s):
     if new != s and new:
         new = new[0].upper() + new[1:]
     return new
+    
+    
+def has_attention(text):
+    return any(re.match(r"(?i)внимание\b", s) for s in sentences(text))
 
 
 def update_body(old, new):
