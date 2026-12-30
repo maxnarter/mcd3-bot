@@ -64,6 +64,47 @@ def fetch(url):
     raise last
 
 
+TRAIN_RE = re.compile(r"^\d{4}$")
+
+
+def count_trains(url):
+    soup = BeautifulSoup(fetch(url), "html.parser")
+    cancelled, added = set(), set()
+    for tr in soup.find_all("tr"):
+        cells = [re.sub(r"\s+", " ", c.get_text(" ", strip=True)).strip()
+                 for c in tr.find_all(["td", "th"])]
+        if len(cells) < 2 or not TRAIN_RE.match(cells[0]):
+            continue
+        for c in cells[1:]:
+            low = c.lower()
+            if low.startswith("отмен"):
+                cancelled.add(cells[0])
+                break
+            if low.startswith("назнач"):
+                added.add(cells[0])
+                break
+    if not cancelled and not added:
+        return None
+    return len(cancelled), len(added)
+
+
+def stat_line(url):
+    try:
+        res = count_trains(url)
+    except Exception as e:
+        print("не удалось посчитать рейсы:", safe(e))
+        return ""
+    if not res:
+        return ""
+    cancelled, added = res
+    print("  отменено:", cancelled, "| назначено:", added)
+    if cancelled > added:
+        return f"Отменённых рейсов: {cancelled - added}"
+    if added > cancelled:
+        return f"Назначенных рейсов: {added - cancelled}"
+    return ""
+
+
 def news_items(url):
     soup = BeautifulSoup(fetch(url), "html.parser")
     order, best = [], {}
@@ -141,8 +182,10 @@ try:
                 known.append(link)
                 save()
                 continue
+            stat = stat_line(link)
+            stat_part = f"{stat}\n\n" if stat else ""
             tg(TARGET,
-               f'{icon} <b>{html.escape(clean_title(title), quote=False)}</b>\n\n<a href="{link}">Читать на сайте</a>',
+               f'{icon} <b>{html.escape(clean_title(title), quote=False)}</b>\n\n{stat_part}<a href="{link}">Читать на сайте</a>',
                html_mode=True)
             known.append(link)
             save()
