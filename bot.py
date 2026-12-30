@@ -67,6 +67,7 @@ def notify_admin(text):
 
 
 def fmt(text, prefix):
+    text = text.replace("—", "–")
     esc = html.escape(text, quote=False)
     if len(text) > LONG_LEN:
         return f"{prefix}\n<blockquote expandable>{esc}</blockquote>"
