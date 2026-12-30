@@ -5,8 +5,6 @@ TOKEN = os.environ["BOT_TOKEN"]
 CHANNEL = os.environ["CHANNEL"]
 ADMIN_ID = os.environ["ADMIN_ID"]
 
-# Зеленоград-Крюково = 80710, Ипподром = 9802
-# Название страницы служит ключом в state.json: при переименовании ветки сбросятся
 PAGES = {
     "В сторону Раменского (Ипподрома)": "https://www.tutu.ru/rasp.php?st1=80710&st2=9802",
     "В сторону Зеленограда (Крюково)": "https://www.tutu.ru/rasp.php?st1=9802&st2=80710",
@@ -14,9 +12,10 @@ PAGES = {
 SELECTOR = ".mhcs.kite-text-neutral-primary"
 KEYWORDS = ("d3", "мцд", "задерж", "опозд", "медленн", "сокращ", "отмен",
             "внимание", "нет движения", "сбо", "раменск", "мцд-3", "транзит")
-EXCLUDE = ("модернизац", "ремонтн")  # слова-исключения строчными, например ("ремонтн",)
+EXCLUDE = ("модернизац", "ремонтн")
 MIN_LEN = 40
 LONG_LEN = 440
+PARAGRAPH_PER_SENTENCE = False
 STATE = pathlib.Path("state.json")
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
@@ -32,7 +31,6 @@ class LoadError(Exception):
 
 
 def safe(e):
-    # убирает токен из текста ошибки (в адресе запроса он виден)
     return str(e).replace(TOKEN, "***")
 
 
@@ -66,17 +64,27 @@ def notify_admin(text):
         pass
 
 
-def fmt(text, prefix):
+def fmt(text, prefix, layout=True):
     text = text.replace("—", "–")
-    esc = html.escape(text, quote=False)
+    head, rest = split_headline(text) if layout else (text, "")
+    esc_head = html.escape(head, quote=False)
+    if not rest:
+        if len(text) > LONG_LEN:
+            return f"{prefix}\n<blockquote expandable>{esc_head}</blockquote>"
+        return f"{prefix} {esc_head}"
+    esc_rest = html.escape(rest, quote=False)
     if len(text) > LONG_LEN:
-        return f"{prefix}\n<blockquote expandable>{esc}</blockquote>"
-    return f"{prefix} {esc}"
+        return f"{prefix} {esc_head}\n\n<blockquote expandable>{esc_rest}</blockquote>"
+    return f"{prefix} {esc_head}\n\n{esc_rest}"
+
+
+_ABBR = re.compile(r"(?<![\w.])(о\.п|ж\.д|ст|пл|т\.д|т\.п|т\.е|т\.к)\.", re.I)
 
 
 def sentences(text):
-    parts = re.split(r'(?<=[.!?…])\s+(?=[А-ЯЁA-Z«"“(\d])', text.strip())
-    return [p.strip() for p in parts if p.strip()]
+    protected = _ABBR.sub(lambda m: m.group(1) + "\uE000", text.strip())
+    parts = re.split(r'(?<=[.!?…])\s+(?=[А-ЯЁA-Z«"“(\d])', protected)
+    return [p.replace("\uE000", ".").strip() for p in parts if p.strip()]
 
 
 def strip_attention(s):
@@ -90,6 +98,19 @@ def has_attention(text):
     return any(re.match(r"(?i)внимание\b", s) for s in sentences(text))
 
 
+def split_headline(text):
+    sents = sentences(text)
+    if not sents:
+        return text.strip(), ""
+    first, i = sents[0], 1
+    if strip_attention(first) == "" and len(sents) > 1:
+        first, i = f"{first} {sents[1]}", 2
+    if first.endswith(".") and not first.endswith(".."):
+        first = first[:-1].rstrip()
+    sep = "\n\n" if PARAGRAPH_PER_SENTENCE else " "
+    return first, sep.join(sents[i:])
+
+
 def update_body(old, new):
     old_s = {strip_attention(s) for s in sentences(old)}
     new_s = [strip_attention(s) for s in sentences(new)]
@@ -99,7 +120,6 @@ def update_body(old, new):
 
 
 def norm_hash(text):
-    # «Внимание!» при сравнении плашек не учитывается
     norm = " ".join(strip_attention(s) for s in sentences(text))
     return hashlib.md5(norm.encode()).hexdigest()
 
@@ -164,7 +184,6 @@ for _name in PAGES:
 
 
 def thread_n(msg_id):
-    # номер последнего обновления в ветке (ветка может быть общей для двух страниц)
     return max((t.get("n", 0) for t in threads.values() if t.get("msg_id") == msg_id), default=0)
 
 
@@ -175,7 +194,6 @@ def set_n(msg_id, n):
 
 
 def find_twin(name, h, same_msg=None):
-    # другая страница, у которой уже есть пост с такой же плашкой
     for other, t in threads.items():
         if other == name or t.get("msg_id") is None:
             continue
@@ -196,7 +214,6 @@ def process(name, cur, texts):
         if st.get("msg_id") is None:
             twin = find_twin(name, h)
             if twin:
-                # та же плашка уже опубликована по другой странице: общий пост
                 st["msg_id"] = twin["msg_id"]
                 st["n"] = thread_n(twin["msg_id"])
             else:
@@ -205,7 +222,6 @@ def process(name, cur, texts):
         else:
             mid = st["msg_id"]
             if find_twin(name, h, same_msg=mid):
-                # это обновление уже отправлено по другой странице
                 st["n"] = thread_n(mid)
             else:
                 n = thread_n(mid) + 1
@@ -222,7 +238,6 @@ def process(name, cur, texts):
             others = [o for o, t in threads.items()
                       if o != name and t.get("msg_id") == mid]
             if any(texts.get(o) != "" for o in others):
-                # на другой странице эта плашка ещё висит: молча отцепляемся
                 threads[name] = fresh()
             else:
                 reply(mid, "✅ Предупреждение снято", footer=False)
@@ -238,7 +253,7 @@ try:
 
     for name, cur in texts.items():
         if cur is None:
-            continue  # страница не загрузилась: ветку не трогаем
+            continue
         process(name, cur, texts)
         save(state)
     save(state)
