@@ -199,7 +199,7 @@ def process(name, cur, texts):
                 st["msg_id"] = twin["msg_id"]
                 st["n"] = thread_n(twin["msg_id"])
             else:
-                st["msg_id"] = send(fmt(cur, "🕐"))
+                st["msg_id"] = send(fmt(cur, "❗️🕐" if has_attention(cur) else "🕐"))
                 st["n"] = 0
         else:
             mid = st["msg_id"]
