@@ -99,7 +99,9 @@ def stat_line(url):
     cancelled, added = res
     print("  отменено:", cancelled, "| назначено:", added)
     if cancelled > added:
-        return f"Отменённых рейсов: {cancelled - added}"
+        diff = cancelled - added
+        mark = "⚠️ " if diff > 50 else ""
+        return f"{mark}Отменённых рейсов: {diff}"
     if added > cancelled:
         return f"Назначенных рейсов: {added - cancelled}"
     return ""
